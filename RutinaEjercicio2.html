@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- ✅ MODO APP IPHONE -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="theme-color" content="#0f172a">
+
+<title>Gestor Rutina Pro</title>
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- ✅ FIX iPhone inputs -->
+<style>
+input { font-size:16px; }
+</style>
+
+</head>
+<body class="bg-slate-900 text-white min-h-screen">
+
+<div class="max-w-7xl mx-auto p-4">
+
+<h1 class="text-3xl font-bold mb-4">🏋️ Gestor de Rutina Semanal</h1>
+
+<!-- ✅ BACKUP -->
+<div class="flex gap-2 mb-4">
+  <button onclick="exportData()" class="bg-green-600 px-3 py-2 rounded">📤 Exportar</button>
+  <button onclick="importData()" class="bg-blue-600 px-3 py-2 rounded">📥 Importar</button>
+</div>
+
+<p class="mb-4 text-slate-300">Incluye cronómetro, histórico por ejercicio y guardado local.</p>
+
+<div id="menu" class="grid md:grid-cols-2 lg:grid-cols-4 gap-4"></div>
+
+<div id="routineView" class="hidden">
+<button onclick="backHome()" class="bg-slate-700 px-3 py-2 rounded mb-3">⬅ Volver</button>
+
+<div class="flex flex-wrap gap-4 items-center mb-4">
+<h2 id="title" class="text-2xl font-bold"></h2>
+<div class="bg-slate-800 px-4 py-2 rounded">⏱️ <span id="timer">00:00:00</span></div>
+
+<div class="flex-1">
+<div class="bg-slate-700 h-4 rounded">
+<div id="bar" class="bg-green-500 h-4 rounded" style="width:0%"></div>
+</div>
+</div>
+
+<div id="pct">0%</div>
+</div>
+
+<div id="exercises"></div>
+</div>
+
+<div id="modal" class="hidden fixed inset-0 bg-black/70 p-4 overflow-auto">
+<div class="max-w-4xl mx-auto bg-slate-800 p-4 rounded">
+<div class="flex justify-between">
+<h3 class="text-xl font-bold">📈 Histórico</h3>
+<button onclick="closeModal()">✖</button>
+</div>
+<div id="modalContent" class="mt-4"></div>
+</div>
+</div>
+
+</div>
+
+<script>
+
+// ✅ STORAGE SEGURO (sin romper tu lógica)
+let store;
+try {
+  store = JSON.parse(localStorage.getItem("gymPro")) 
+    || {sessions:[],history:{},active:{}};
+} catch {
+  store = {sessions:[],history:{},active:{}};
+}
+
+// ================= ORIGINAL =================
+
+const routines={
+"Sesion 1 Superior":[
+["Press mancuernas plano",4,"8-10"],["Remo pecho apoyado",4,"8-10"],["Pullover",3,"12-15"],["Elevaciones laterales",2,"15"],["Curl alterno",3,"10-12"],["Abwheel",3,"6-10"]
+],
+"Sesion 2 Inferior":[
+["Sentadilla Goblet",4,"10-12"],["Bulgarian split",3,"10"],["Hip thrust",4,"10"],["Plancha frontal",3,"45s"],["Plancha lateral",3,"30s"]
+],
+"Sesion 3 Superior":[
+["Flexiones déficit",4,"10-15"],["Remo unilateral",4,"10-12"],["Press inclinado",3,"10"],["Face pull goma",3,"15"],["Curl araña",3,"12"],["Katana tríceps",3,"12-15"]
+],
+"Sesion 4 Inferior":[
+["Hack squat",4,"10-12"],["Peso muerto rumano",4,"10"],["Step up",3,"12"],["Sentadilla isométrica",3,"45-60s"],["Russian twist",3,"20"]
+]
+};
+
+const desc={};
+Object.keys(routines).forEach(r=>routines[r].forEach(e=>desc[e[0]]="Ejecuta el movimiento de forma controlada, manteniendo una técnica correcta y rango completo."));
+
+let current=null,startTime=null,timerInt=null;
+
+const menu=document.getElementById("menu");
+
+Object.keys(routines).forEach(r=>{
+menu.innerHTML+=`<button class="bg-slate-800 p-4 rounded hover:bg-slate-700" onclick="openRoutine('${r}')">${r}</button>`;
+});
+
+function openRoutine(r){
+current=r;
+document.getElementById("menu").classList.add("hidden");
+document.getElementById("routineView").classList.remove("hidden");
+document.getElementById("title").textContent=r;
+startTime=Date.now();
+clearInterval(timerInt);
+timerInt=setInterval(updateTimer,1000);
+render();
+}
+
+function updateTimer(){
+let s=Math.floor((Date.now()-startTime)/1000);
+let h=String(Math.floor(s/3600)).padStart(2,'0');
+let m=String(Math.floor((s%3600)/60)).padStart(2,'0');
+let ss=String(s%60).padStart(2,'0');
+document.getElementById("timer").textContent=`${h}:${m}:${ss}`;
+}
+
+function render(){
+const ex=document.getElementById("exercises");
+ex.innerHTML="";
+let total=0,done=0;
+
+routines[current].forEach((e,idx)=>{
+let html=`<div class="bg-slate-800 p-4 rounded mb-4">
+<div class="flex justify-between items-center">
+<h3 class="font-bold text-lg">${e[0]}</h3>
+<button class="bg-indigo-600 px-2 py-1 rounded" onclick="showHistory('${e[0]}')">📈 Histórico</button>
+</div>
+<p class="text-slate-300 text-sm">${desc[e[0]]}</p>
+<p class="mb-2">🎯 ${e[1]} series · ${e[2]} reps</p>`;
+
+for(let i=1;i<=e[1];i++){
+total++;
+let key=`${current}_${idx}_${i}`;
+let data=store.active[key]||{reps:"",weight:""};
+
+if(data.reps && data.weight) done++;
+
+html+=`<div class="grid grid-cols-4 gap-2 mb-2">
+<div>Serie ${i}</div>
+<input class="text-black p-1 rounded" type="number" value="${data.reps}" placeholder="Reps" onchange="saveSet('${key}','reps',this.value)">
+<input class="text-black p-1 rounded" type="number" value="${data.weight}" placeholder="Peso" onchange="saveSet('${key}','weight',this.value)">
+<div>${data.reps&&data.weight?'✅':'⏳'}</div>
+</div>`;
+}
+
+html+="</div>";
+ex.innerHTML+=html;
+});
+
+let pct=Math.round(done*100/total)||0;
+document.getElementById("bar").style.width=pct+"%";
+document.getElementById("pct").textContent=pct+"%";
+
+if(pct===100) finishRoutine();
+}
+
+function saveSet(k,f,v){
+if(!store.active[k]) store.active[k]={};
+store.active[k][f]=v;
+persist();
+render();
+}
+
+function finishRoutine(){
+if(store.finished===current+new Date().toDateString()) return;
+let duration=document.getElementById("timer").textContent;
+let date=new Date().toLocaleString();
+
+routines[current].forEach((e,idx)=>{
+let entry={date,routine:current,duration,sets:[]};
+
+for(let i=1;i<=e[1];i++){
+let d=store.active[`${current}_${idx}_${i}`]||{};
+entry.sets.push({serie:i,reps:d.reps||"",weight:d.weight||""});
+}
+
+if(!store.history[e[0]]) store.history[e[0]]=[];
+store.history[e[0]].push(entry);
+});
+
+store.sessions.push({date,routine:current,duration});
+store.finished=current+new Date().toDateString();
+
+persist();
+alert("🎉 Rutina completada. Tiempo guardado: "+duration);
+}
+
+function showHistory(ex){
+let h=store.history[ex]||[];
+let out=`<h4 class='font-bold mb-2'>${ex}</h4>`;
+
+if(!h.length) out+="Sin historial.";
+
+h.forEach(s=>{
+out+=`<div class="border border-slate-600 p-2 mb-2 rounded">
+<div><b>Fecha:</b> ${s.date}</div>
+<div><b>Rutina:</b> ${s.routine}</div>
+<div><b>Duración:</b> ${s.duration}</div>
+
+<table class="w-full mt-2">
+<tr><th>Serie</th><th>Reps</th><th>Peso</th></tr>
+${s.sets.map(x=>`<tr><td>${x.serie}</td><td>${x.reps}</td><td>${x.weight}</td></tr>`).join("")}
+</table>
+</div>`;
+});
+
+document.getElementById("modalContent").innerHTML=out;
+document.getElementById("modal").classList.remove("hidden");
+}
+
+function closeModal(){
+document.getElementById("modal").classList.add("hidden");
+}
+
+function persist(){
+localStorage.setItem("gymPro",JSON.stringify(store));
+}
+
+function backHome(){
+clearInterval(timerInt);
+document.getElementById("routineView").classList.add("hidden");
+document.getElementById("menu").classList.remove("hidden");
+}
+
+// ✅ BACKUP FUNCIONES (NUEVO)
+function exportData(){
+  const blob = new Blob([JSON.stringify(store)], {type: "application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "gym_backup.json";
+  a.click();
+}
+
+function importData(){
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = "application/json";
+
+  input.onchange = e => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try{
+        const data = JSON.parse(reader.result);
+        localStorage.setItem("gymPro", JSON.stringify(data));
+        alert("✅ Datos restaurados");
+        location.reload();
+      } catch {
+        alert("❌ Error en archivo");
+      }
+    };
+    reader.readAsText(e.target.files[0]);
+  };
+
+  input.click();
+}
+
+</script>
+</body>
+</html>
